@@ -80,12 +80,12 @@ const errorHandler = async(error: any) => {
         try {
             await refreshForRetry(error.config)
         } catch {
-            await useLayoutStore().forceLogout()
+            if (!error.config.skipAuthRedirect) await useLayoutStore().forceLogout()
             return Promise.reject(error)
         }
         return request({ ...error.config, _authRetried: true, showLoading: false })
     }
-    if (status === 401 && !AUTH_ENDPOINT_PATTERN.test(String(error?.config?.url || ''))) {
+    if (status === 401 && !error?.config?.skipAuthRedirect && !AUTH_ENDPOINT_PATTERN.test(String(error?.config?.url || ''))) {
         const layoutStore = useLayoutStore()
         await layoutStore.forceLogout()
     }
@@ -138,12 +138,12 @@ request.interceptors.response.use(async(response: AxiosResponse<IResponse>) => {
             try {
                 await refreshForRetry(response.config)
             } catch {
-                await useLayoutStore().forceLogout()
+                if (!(response.config as any).skipAuthRedirect) await useLayoutStore().forceLogout()
                 return Promise.reject(buildRejectedError(message, rawMessage, code))
             }
             return request({ ...response.config, _authRetried: true, showLoading: false })
         }
-        if (code === 401 && !AUTH_ENDPOINT_PATTERN.test(String(response.config?.url || ''))) {
+        if (code === 401 && !(response.config as any).skipAuthRedirect && !AUTH_ENDPOINT_PATTERN.test(String(response.config?.url || ''))) {
             const layoutStore = useLayoutStore()
             await layoutStore.forceLogout()
         }

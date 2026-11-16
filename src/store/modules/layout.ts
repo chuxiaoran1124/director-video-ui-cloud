@@ -31,8 +31,9 @@ const ACCESS_TOKEN_KEY = 'accessToken'
 const REFRESH_TOKEN_KEY = 'refreshToken'
 let refreshSessionPromise: Promise<void> | null = null
 const REFRESH_LOCK_NAME = 'director-video-refresh-cookie'
+const REFRESH_LOCK_WAIT_MS = 5000
 type BrowserLockManager = {
-    request<T>(name: string, options: { mode: 'exclusive' }, callback: () => Promise<T>): Promise<T>
+    request<T>(name: string, options: { mode: 'exclusive'; signal: AbortSignal }, callback: () => Promise<T>): Promise<T>
 }
 
 async function refreshWithCrossTabLock(legacyToken?: string) {
@@ -54,7 +55,18 @@ async function refreshWithCrossTabLock(legacyToken?: string) {
     // tabs, but never place either token in shared localStorage.
     const locks = (navigator as Navigator & { locks?: BrowserLockManager }).locks
     if (locks?.request) {
-        return locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, refreshCookie)
+        // Abort only the wait, not a rotation already in progress. Never bypass
+        // the lock on timeout: the refresh cookie is single-use across tabs.
+        const controller = new AbortController()
+        const timer = window.setTimeout(() => controller.abort(), REFRESH_LOCK_WAIT_MS)
+        try {
+            return await locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive', signal: controller.signal }, () => {
+                window.clearTimeout(timer)
+                return refreshCookie()
+            })
+        } finally {
+            window.clearTimeout(timer)
+        }
     }
     return refreshCookie()
 }
@@ -393,7 +405,7 @@ export const useLayoutStore = defineStore({
             this.currentTenant = data.currentTenant
             this.tenantList = normalizeTenantSummaryList(data.tenantList || [])
         },
-        async syncTenantList(): Promise<void> {
+        async syncTenantList(skipAuthRedirect = false): Promise<void> {
             if (!this.status.ACCESS_TOKEN) {
                 this.tenantList = []
                 return
@@ -404,9 +416,10 @@ export const useLayoutStore = defineStore({
                     page: 1,
                     pageSize: 500,
                     search: {}
-                })
+                }, skipAuthRedirect)
                 this.tenantList = normalizeTenantSummaryList(response.data.data?.data || [])
-            } catch {
+            } catch (error: any) {
+                if (skipAuthRedirect && Number(error?.status || error?.response?.status) === 401) throw error
                 console.warn('刷新团队列表失败，已保留当前缓存')
             }
         },
@@ -429,8 +442,8 @@ export const useLayoutStore = defineStore({
                 : this.getDefaultLandingPath()
             await router.push(nextPath)
         },
-        async initializeUserState(): Promise<void> {
-            const [userResponse, tenantResponse] = await Promise.all([getUser(), getCurrentTenant()])
+        async initializeUserState(skipAuthRedirect = false): Promise<void> {
+            const [userResponse, tenantResponse] = await Promise.all([getUser(skipAuthRedirect), getCurrentTenant(skipAuthRedirect)])
             this.userInfo = {
                 ...buildDefaultUserInfo(),
                 ...userResponse.data.data
@@ -438,11 +451,11 @@ export const useLayoutStore = defineStore({
             this.currentTenant = tenantResponse.data.data
             this.userInfo.tenantId = tenantResponse.data.data.id
             this.userInfo.tenantCode = tenantResponse.data.data.tenantCode
-            await this.syncTenantList()
+            await this.syncTenantList(skipAuthRedirect)
             this.status.isUserLoaded = true
         },
-        async loadDynamicRoutes(): Promise<void> {
-            const response = await getRouterList()
+        async loadDynamicRoutes(skipAuthRedirect = false): Promise<void> {
+            const response = await getRouterList(skipAuthRedirect)
             const routeList = generatorDynamicRouter(response.data.data || [])
             this.setRoutes(routeList)
             this.appendDynamicRoutes(routeList)
@@ -460,15 +473,17 @@ export const useLayoutStore = defineStore({
 
             if (!this.status.isUserLoaded) {
                 try {
-                    await this.initializeUserState()
-                } catch {
+                    await this.initializeUserState(true)
+                } catch (error: any) {
+                    // The interceptor already attempted a refresh on 401.
+                    if (Number(error?.status || error?.response?.status) === 401) throw error
                     await this.refreshSession()
-                    await this.initializeUserState()
+                    await this.initializeUserState(true)
                 }
             }
 
             if (!this.status.isRoutesLoaded) {
-                await this.loadDynamicRoutes()
+                await this.loadDynamicRoutes(true)
             }
         },
         async refreshSession(legacyToken?: string): Promise<void> {
@@ -519,8 +534,9 @@ export const useLayoutStore = defineStore({
             }
             this.status.isLoggingOut = true
             this.clearAuthState()
-            if (router.currentRoute.value.path !== '/login') {
-                await router.push('/login')
+            const currentPath = router.currentRoute.value.path
+            if (!['/login', '/link-entry', '/platform-login-entry'].includes(currentPath)) {
+                await router.push('/login?sessionExpired=1')
             }
         },
         canAccessPermission(permissionName: keyof IUserInfo['permissionFlags']): boolean {

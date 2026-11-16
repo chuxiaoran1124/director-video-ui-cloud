@@ -52,11 +52,12 @@ export function createTenant(payload: ICreateTenantPayload): Promise<AxiosRespon
     })
 }
 
-export function getTenantList(payload: { page: number; pageSize: number; search: Record<string, any> }): Promise<AxiosResponse<IResponse<ITenantListResponse>>> {
+export function getTenantList(payload: { page: number; pageSize: number; search: Record<string, any> }, skipAuthRedirect = false): Promise<AxiosResponse<IResponse<ITenantListResponse>>> {
     return request({
         url: '/api/tenant/list/',
         method: 'post',
-        data: payload
+        data: payload,
+        skipAuthRedirect
     })
 }
 

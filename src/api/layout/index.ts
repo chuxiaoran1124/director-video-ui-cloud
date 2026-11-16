@@ -132,27 +132,30 @@ export function logout(refreshTokenValue?: string): Promise<AxiosResponse<IRespo
     })
 }
 
-export function getUser(): Promise<AxiosResponse<IResponse<IUserInfo>>> {
+export function getUser(skipAuthRedirect = false): Promise<AxiosResponse<IResponse<IUserInfo>>> {
     return request({
         url: api.currentUser,
         method: 'get',
-        hideLoading: true
+        hideLoading: true,
+        skipAuthRedirect
     })
 }
 
-export function getCurrentTenant(): Promise<AxiosResponse<IResponse<ITenantSummary>>> {
+export function getCurrentTenant(skipAuthRedirect = false): Promise<AxiosResponse<IResponse<ITenantSummary>>> {
     return request({
         url: api.currentTenant,
         method: 'get',
-        hideLoading: true
+        hideLoading: true,
+        skipAuthRedirect
     })
 }
 
-export function getRouterList(): Promise<AxiosResponse<IResponse<Array<IMenubarList>>>> {
+export function getRouterList(skipAuthRedirect = false): Promise<AxiosResponse<IResponse<Array<IMenubarList>>>> {
     return request({
         url: api.getRouteList,
         method: 'get',
-        hideLoading: true
+        hideLoading: true,
+        skipAuthRedirect
     })
 }
 

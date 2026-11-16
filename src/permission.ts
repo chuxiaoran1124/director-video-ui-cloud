@@ -29,7 +29,7 @@ router.beforeEach(async(to, from) => {
         // Both the initial grant URL and its normalized URL use entry=link or
         // entry=platform. Leave grant validation to Login.vue instead of
         // restoring an unrelated/expired cookie session over this login flow.
-        if (to.query.entry === 'link' || to.query.entry === 'platform') {
+        if (to.query.entry === 'link' || to.query.entry === 'platform' || to.query.sessionExpired === '1') {
             done()
             return true
         }
@@ -56,12 +56,12 @@ router.beforeEach(async(to, from) => {
     } catch (error) {
         layoutStore.clearAuthState()
         done()
-        return `${loginRoutePath}?from=${encode(to.fullPath || defaultRoutePath)}`
+        return `${loginRoutePath}?sessionExpired=1&from=${encode(to.fullPath || defaultRoutePath)}`
     }
 
     if (!layoutStore.getStatus.ACCESS_TOKEN) {
         done()
-        return `${loginRoutePath}?from=${encode(to.fullPath || defaultRoutePath)}`
+        return `${loginRoutePath}?sessionExpired=1&from=${encode(to.fullPath || defaultRoutePath)}`
     }
 
     const hasRoutesAfterBootstrap = layoutStore.getStatus.isRoutesLoaded && layoutStore.getMenubar.menuList.length > 0
