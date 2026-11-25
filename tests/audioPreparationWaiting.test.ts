@@ -100,13 +100,12 @@ test.each([
     }
 })
 
-test('details show waiting while retaining their title, original fields and legacy input', () => {
+test('voice details and fast training status still normalize the legacy waiting label', () => {
     expect(audioPreparationLabel(preparation)).toBe('等待中')
     expect(preparation.statusLabel).toBe('音频优化处理中')
     const detail = readFileSync(resolve(root, 'src/components/StandaloneAudioTools/AudioPreparationDetail.vue'), 'utf8')
     expect(detail).toContain('<summary>音频优化详情</summary>')
     expect(detail).toContain('{{ audioPreparationLabel(preparation) }}')
     expect(standalone).toContain('<AudioPreparationDetail v-if="layout.getUserInfo.isPlatformSuperAdmin === true && training && detailVisible && detail.audioPreparation" :key="detail.id" :preparation="detail.audioPreparation" />')
-    expect(rapid).toContain('<AudioPreparationDetail v-if="isPlatformSuperAdmin === true && trainingDetailVisible && trainingDetail.audioPreparation" :key="trainingDetail.id" :preparation="trainingDetail.audioPreparation" />')
     expect(rapid).toContain('audioPreparation: item.audioPreparation')
 })

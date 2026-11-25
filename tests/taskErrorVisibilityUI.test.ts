@@ -84,32 +84,24 @@ test('platform admin retains raw task diagnostics and status hints', () => {
     expect(show({ taskStatus: '2', statusHint: 'raw-hint' })).toBe(true)
 })
 
-test.each(nonPlatformRoles)('%s cannot mount either preparation detail even with a full legacy payload', (_role, flag) => {
+test.each(nonPlatformRoles)('%s cannot mount voice preparation detail even with a full legacy payload', (_role, flag) => {
     const detail = { id: 7, audioPreparation: preparation }
     const standaloneView = boundary(standalone, node => node.tag === 'AudioPreparationDetail', {
         layout: { getUserInfo: { isPlatformSuperAdmin: flag, permissionFlags: { canManageUsers: true } } },
         training: true, detailVisible: true, detail
     })
-    const rapidView = boundary(rapid, node => node.tag === 'AudioPreparationDetail', {
-        isPlatformSuperAdmin: flag, trainingDetailVisible: true, trainingDetail: detail
-    })
-    for (const wrapper of [standaloneView, rapidView]) {
-        expect(wrapper.findComponent(AudioPreparationDetail).exists()).toBe(false)
-        expect(wrapper.find('audio').exists()).toBe(false)
-        expect(wrapper.html()).not.toMatch(/private-|provider-secret/)
-        wrapper.unmount()
-    }
+    expect(standaloneView.findComponent(AudioPreparationDetail).exists()).toBe(false)
+    expect(standaloneView.find('audio').exists()).toBe(false)
+    expect(standaloneView.html()).not.toMatch(/private-|provider-secret/)
+    standaloneView.unmount()
 })
 
-test.each(['standalone', 'rapid'])('%s platform detail remains usable and role revocation releases players', async entry => {
+test('voice platform detail remains usable and role revocation releases players', async () => {
     const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
     const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
-    const flag = Vue.ref<unknown>(true)
     const layout = Vue.reactive({ getUserInfo: { isPlatformSuperAdmin: true as unknown } })
     const detail = { id: 7, audioPreparation: preparation }
-    const wrapper = entry === 'standalone'
-        ? boundary(standalone, node => node.tag === 'AudioPreparationDetail', { layout, training: true, detailVisible: true, detail })
-        : boundary(rapid, node => node.tag === 'AudioPreparationDetail', { isPlatformSuperAdmin: flag, trainingDetailVisible: true, trainingDetail: detail })
+    const wrapper = boundary(standalone, node => node.tag === 'AudioPreparationDetail', { layout, training: true, detailVisible: true, detail })
     expect(wrapper.findComponent(AudioPreparationDetail).exists()).toBe(true)
     expect(wrapper.findAll('audio')).toHaveLength(0)
     wrapper.get('details').element.open = true
@@ -120,11 +112,26 @@ test.each(['standalone', 'rapid'])('%s platform detail remains usable and role r
     expect(wrapper.text()).toContain(preparation.referenceText)
     expect(wrapper.text()).toContain(preparation.targetText)
     layout.getUserInfo.isPlatformSuperAdmin = false
-    flag.value = false
     await Vue.nextTick()
     expect(wrapper.findComponent(AudioPreparationDetail).exists()).toBe(false)
     expect(pause).toHaveBeenCalledTimes(3)
     expect(load).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+})
+
+test.each([
+    ['success', 3, ['查看资产']],
+    ['processing', 2, ['删除任务']],
+    ['failed', -1, ['重推', '删除任务']]
+])('fast training %s renders only its existing row actions even with a preparation payload', (status, taskStatus, labels) => {
+    const row = { id: 7, status, taskStatus, audioPreparation: preparation }
+    const wrapper = boundary(rapid, node => node.tag === 'div' && node.loc.source.startsWith('<div class="task-actions">'), {
+        scope: { row },
+        isFailedTask: (item: { taskStatus: number }) => item.taskStatus === -1,
+        handleViewAsset: jest.fn(), handleRetryTask: jest.fn(), handleCancelTask: jest.fn()
+    })
+    expect(wrapper.findAll('el-button').map(button => button.text())).toEqual(labels)
+    expect(wrapper.html()).not.toMatch(/详情|private-|provider-secret/)
     wrapper.unmount()
 })
 

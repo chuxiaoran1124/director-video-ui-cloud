@@ -140,7 +140,6 @@
           <el-table-column label="操作" min-width="120" align="center">
             <template #default="scope">
               <div class="task-actions">
-                <el-button v-if="scope.row.audioPreparation" class="!mx-0 !px-1" size="small" plain @click="showTrainingDetail(scope.row)">详情</el-button>
                 <el-button v-if="scope.row.status === 'success'" class="!mx-0 !px-1" size="small" type="primary" plain @click="handleViewAsset(scope.row)">
                   <el-icon class="mr-1"><el-icon-view /></el-icon>查看资产
                 </el-button>
@@ -430,14 +429,6 @@
       </div>
     </div>
 
-    <el-dialog v-model="trainingDetailVisible" title="训练任务详情" width="min(620px, 94vw)">
-      <template v-if="trainingDetail">
-        <p>名称：{{ trainingDetail.name }}</p>
-        <p>状态：{{ getStatusLabel(trainingDetail) }}</p>
-        <AudioPreparationDetail v-if="isPlatformSuperAdmin === true && trainingDetailVisible && trainingDetail.audioPreparation" :key="trainingDetail.id" :preparation="trainingDetail.audioPreparation" />
-      </template>
-    </el-dialog>
-
     <!-- 资产预览弹窗 -->
     <el-dialog
       v-model="previewVisible"
@@ -510,8 +501,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, onDeactivated, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import JSZip from 'jszip'
 import { useLayoutStore } from '/@/store/modules/layout'
@@ -521,7 +511,6 @@ import { getUserList, IUserListItem } from '/@/api/user'
 import { fetchDirectBlob, fetchProxyBlob, normalizeAssetUrl, sanitizeFileName, triggerBlobDownload } from '/@/utils/download'
 import { beginCriticalOperation } from '/@/utils/criticalOperation'
 import { consumeVersionRefreshState, registerVersionRefreshBlocker, registerVersionRefreshState } from '/@/utils/versionRefresh'
-import AudioPreparationDetail from '/@/components/StandaloneAudioTools/AudioPreparationDetail.vue'
 import { isAudioOptimizing } from '/@/components/StandaloneAudioTools/audioPreparation'
 
 // --- 鐘舵€佹帶鍒?---
@@ -546,34 +535,6 @@ const creatorUserId = ref<number | ''>('')
 const creatorOptions = ref<IUserListItem[]>([])
 const creatorOptionsLoading = ref(false)
 const currentTenantContextId = computed(() => Number(layoutStore.getCurrentTenant?.id || 0))
-const trainingDetailVisible = ref(false)
-const trainingDetail = ref<any>(null)
-const trainingDetailScope = computed(() => `${currentTenantContextId.value}:${layoutStore.getUserInfo.userId}`)
-let trainingDetailRequest = 0
-const closeTrainingDetail = () => {
-  trainingDetailRequest++
-  trainingDetailVisible.value = false
-  trainingDetail.value = null
-}
-const showTrainingDetail = async (row: any) => {
-  const ticket = ++trainingDetailRequest
-  const scope = trainingDetailScope.value
-  trainingDetail.value = row
-  trainingDetailVisible.value = true
-  try {
-    const res = await getFastTaskDetail(row.id, { hideLoading: true, silentError: true })
-    if (ticket !== trainingDetailRequest || !trainingDetailVisible.value || scope !== trainingDetailScope.value) return
-    if (res.data?.code !== 200 || !res.data?.data) throw new Error('detail unavailable')
-    const data = res.data.data
-    trainingDetail.value = { ...row, ...data, name: data.digitalHumanName || data.name || row.name }
-  } catch {
-    if (ticket === trainingDetailRequest && trainingDetailVisible.value && scope === trainingDetailScope.value) ElMessage.warning('详情刷新失败，已保留当前信息，请稍后重试')
-  }
-}
-watch(trainingDetailVisible, visible => { if (!visible) closeTrainingDetail() })
-watch(trainingDetailScope, closeTrainingDetail)
-onBeforeRouteLeave(closeTrainingDetail)
-onDeactivated(closeTrainingDetail)
 const previewVisible = ref(false)
 const currentAsset = ref<any>(null)
 const previewVideoRef = ref<HTMLVideoElement | null>(null)
@@ -828,8 +789,6 @@ const loadTaskList = async (silent = false) => {
           errorMessage: item.errorMessage || item.error_message || ''  // 保存失败原因
         }
       })
-      const selected = taskList.value.find(item => item.id === trainingDetail.value?.id)
-      if (trainingDetailVisible.value && selected) trainingDetail.value = { ...trainingDetail.value, ...selected }
     }
   } catch (error) {
     if (!silent && requestId === activeFastListRequest) console.error('Failed to load fast tasks:', error)
