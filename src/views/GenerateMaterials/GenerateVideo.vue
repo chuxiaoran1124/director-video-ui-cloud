@@ -179,7 +179,9 @@
             <template #default="scope">
               <div class="flex flex-wrap justify-center gap-1">
                 <el-button class="!mx-0 !px-1" type="primary" size="small" plain @click="handleViewVideo(scope.row)">查看</el-button>
-                <el-button v-if="isFailedVideoTask(scope.row)" class="!mx-0 !px-1" type="warning" size="small" plain @click="handleRetryVideo(scope.row)">重推</el-button>
+                <el-button v-if="isFailedVideoTask(scope.row)" class="!mx-0 !px-1" type="warning" size="small" plain
+                  :loading="retryingVideoIds.has(String(scope.row.id))" :disabled="retryingVideoIds.has(String(scope.row.id))"
+                  @click="handleRetryVideo(scope.row)">重推</el-button>
                 <el-button class="!mx-0 !px-1" type="danger" size="small" plain @click="handleDeleteVideo(scope.row.id)">删除</el-button>
               </div>
             </template>
@@ -1048,6 +1050,7 @@ import { useTaskStore } from '/@/store/modules/task'
 import { createVideoTask, createAudioVideoTask, getVideoTaskList, getVideoTaskWaiting, deleteVideoTask, retryVideoTask, getVoiceList, getVoicePaginateList, getDigitalHumanList, getDigitalHumanPaginateList, getVideoTaskDetail, getBindingList, getScriptPaginateList, getScriptHistoryList, createScript, createScriptHistory, getCornerMarkList, toTopCornerMark, getSubtitlePreviewFrame, getRecentCornerMarks, recordRecentCornerMark, downloadFileByProxy } from '/@/api/material'
 import { getUserList, IUserListItem } from '/@/api/user'
 import request from '/@/utils/request'
+import { VideoRetryError } from '/@/utils/videoRetry'
 import SubtitlePreview from '/@/components/SubtitlePreview/index.vue'
 import OverflowTooltipText from '/@/components/OverflowTooltipText.vue'
 import { downloadProxyFile, normalizeAssetUrl, downloadVideoDirect, type ZipProgress } from '/@/utils/download'
@@ -1070,6 +1073,7 @@ const unregisterVersionRefreshBlocker = registerVersionRefreshBlocker(() => show
 // 浠诲姟鍒楄〃
 const videoTableRef = ref<any>(null)
 const videoTaskList = ref<any[]>([])
+const retryingVideoIds = reactive(new Set<string>())
 const searchKeyword = ref('')
 const searchLabel = ref('')
 const searchGender = ref('')
@@ -2369,23 +2373,23 @@ const handleDeleteVideo = async (id: any) => {
 const isFailedVideoTask = (row: any) => String(row?.taskStatus) === '-1'
 
 const handleRetryVideo = async (row: any) => {
+  const id = String(row.id)
+  if (!isFailedVideoTask(row) || retryingVideoIds.has(id)) return
+  retryingVideoIds.add(id)
   try {
     await ElMessageBox.confirm('确定要重推该单条视频任务吗？', '重推确认', {
       confirmButtonText: '重推',
       cancelButtonText: '取消',
       type: 'warning',
     })
-    const res = await retryVideoTask(row.id)
-    if (res.data?.code === 200 || res.data?.success) {
-      ElMessage.success('任务已重新加入队列')
-      await loadVideoTasks()
-      await loadVideoWaitingInfo()
-    } else {
-      ElMessage.error(res.data?.message || '重推失败，请稍后重试')
-    }
-  } catch (error: any) {
-    if (error === 'cancel' || error === 'close') return
-    ElMessage.error(error?.message || '重推失败，请稍后重试')
+    await retryVideoTask(row.id)
+    ElMessage.success('任务已重新加入队列')
+    await loadVideoTasks()
+    await loadVideoWaitingInfo()
+  } catch (error) {
+    if (error instanceof VideoRetryError) ElMessage.error(error.message)
+  } finally {
+    retryingVideoIds.delete(id)
   }
 }
 

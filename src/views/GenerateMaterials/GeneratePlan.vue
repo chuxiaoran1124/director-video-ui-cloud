@@ -411,7 +411,9 @@
               <template #default="{ row }">
                 <el-button v-if="row.videoUrl" link type="primary" @click="openVideoPreview(row)">预览</el-button>
                 <el-button v-if="row.videoUrl" link type="success" @click="downloadChild(row)">下载</el-button>
-                <el-button v-if="row.retryable" link type="warning" @click="retryChild(row)">失败重试</el-button>
+                <el-button v-if="row.retryable" link type="warning"
+                  :loading="retryingChildIds.has(String(row.id))" :disabled="retryingChildIds.has(String(row.id))"
+                  @click="retryChild(row)">失败重试</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -532,6 +534,7 @@ import type { AudioAsset } from '/@/api/material/audioAssets'
 import AudioSnapshotPlayer from '/@/components/AudioAssets/AudioSnapshotPlayer.vue'
 import { directVideoUrl, downloadVideoDirect, type ZipProgress } from '/@/utils/download'
 import { downloadVideoZip } from '/@/utils/downloadInteraction'
+import { VideoRetryError } from '/@/utils/videoRetry'
 import { getUserList, type IUserListItem } from '/@/api/user'
 import { useLayoutStore } from '/@/store/modules/layout'
 import {
@@ -638,7 +641,9 @@ const sharedAudio = ref<AudioAsset[]>([])
 const draftIsAudio = computed(() => planForm.scriptSource === 'audio')
 const audioHumanLabel = computed(() => { const count = planForm.performerConfigs.filter(config => config.digitalHumanId != null).length; return count ? `已选择 ${count} 个数字人` : '' })
 const audioHumanPicker = ref(false)
-const detail = reactive({ visible: false, loading: false, saving: false, starting: false, retryingId: null as string | number | null, plan: null as BatchPlan | null, children: [] as BatchChild[] })
+const detail = reactive({ visible: false, loading: false, saving: false, starting: false, plan: null as BatchPlan | null, children: [] as BatchChild[] })
+const retryingChildIds = reactive(new Set<string>())
+let retryDetailRefresh = Promise.resolve()
 function isAudioPlan(plan: BatchPlan) { return plan.script?.source === 'audio' || plan.children.some(child => child.selectionMode === 'audio') }
 const detailIsAudio = computed(() => detail.plan?.statusKey === 'draft' ? draftIsAudio.value : Boolean(detail.plan && isAudioPlan(detail.plan)))
 const audioStartUncertainIds = reactive(new Set<string>())
@@ -1204,7 +1209,25 @@ function stopVoicePreview() {
 function closeDetail() { audioPickerVisible.value = false; assetPicker.visible = false; activePreviewFrame.value = ''; activeBannerBase64.value = ''; previewLoadSequence += 1; stopVoicePreview() }
 async function cancelPlan(row: BatchPlan) { try { await ElMessageBox.confirm(row.statusKey === 'draft' ? '取消后，该草稿将不能继续配置或提交。' : '取消后，尚未投递的子任务不会再进入通道。', '取消计划', { type: 'warning' }); await cancelVideoBatchPlan(row.id); ElMessage.success('计划已取消'); await loadPlanList(); if (detail.visible) await refreshDetail() } catch (error: any) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.message || '取消失败') } }
 async function deletePlan(row: BatchPlan) { try { await ElMessageBox.confirm('删除未提交计划后不可恢复。', '删除计划', { type: 'warning' }); await deleteVideoBatchPlan(row.id); ElMessage.success('计划已删除'); await loadPlanList() } catch (error: any) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.message || '删除失败') } }
-async function retryChild(row: BatchChild) { try { await retryVideoBatchChild(row.id); ElMessage.success('失败任务已重新进入队列'); await refreshDetail() } catch (error: any) { ElMessage.error(error?.message || '重试失败') } }
+async function retryChild(row: BatchChild) {
+  const id = String(row.id)
+  if (!row.retryable || retryingChildIds.has(id)) return
+  const planId = detail.plan?.id
+  retryingChildIds.add(id)
+  try {
+    await retryVideoBatchChild(row.id)
+    ElMessage.success('失败任务已重新进入队列')
+    // Different rows can retry concurrently; refreshDetail temporarily clears detail.plan.
+    retryDetailRefresh = retryDetailRefresh.catch(() => undefined).then(async () => {
+      if (detail.visible && detail.plan?.id === planId) await refreshDetail()
+    })
+    await retryDetailRefresh
+  } catch (error) {
+    if (error instanceof VideoRetryError) ElMessage.error(error.message)
+  } finally {
+    retryingChildIds.delete(id)
+  }
+}
 
 async function loadScripts() {
   if (resourcesLoaded.scripts) return

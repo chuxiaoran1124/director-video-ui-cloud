@@ -1,10 +1,14 @@
 import { useLayoutStore } from '/@/store/modules/layout'
-import axios, { AxiosResponse } from 'axios'
+import axios, { AxiosRequestConfig, AxiosResponse } from 'axios'
 import { ElLoading, ElNotification } from 'element-plus'
+import { VideoRetryError } from './videoRetry'
 
 const GENERIC_MASKED_ERROR_MESSAGE = '请求失败，请联系管理员'
 const SILENT_GATEWAY_STATUSES = new Set([504])
 const AUTH_ENDPOINT_PATTERN = /\/user\/(login|logout|refresh-token|platform-login-entry|temporary-access)\//i
+const VIDEO_RETRY_ENDPOINT = /^\/api\/material\/(?:video\/task\/retry\/\d+|video-batch\/child\/\d+\/retry)\/$/
+const isVideoRetryRequest = (config?: AxiosRequestConfig) =>
+    config?.method === 'post' && VIDEO_RETRY_ENDPOINT.test(config.url || '')
 const ORIGINAL_MESSAGE_URL_PATTERNS = [
     /\/user\/login\/?$/i,
     /\/user\/refresh-token\/?$/i,
@@ -71,9 +75,13 @@ const refreshForRetry = async (config: any) => {
 const errorHandler = async(error: any) => {
     error?.config?._loadingInstance?.close?.()
     const status = error?.response?.status
+    const videoRetry = isVideoRetryRequest(error?.config)
+    if (videoRetry && status !== 401) {
+        throw new VideoRetryError(error?.response?.data?.data?.retryReason)
+    }
     const detail = error?.response?.data?.detail
     const invalidPage = status === 404 && (detail === '无效页面。' || detail === 'Invalid page.')
-    const rawMessage = error?.response?.data?.message || error?.message || '请求失败'
+    const rawMessage = videoRetry ? '身份认证失败，请重新登录' : error?.response?.data?.message || error?.message || '请求失败'
     const message = normalizeErrorMessage(rawMessage, error?.config)
 
     if (status === 401 && canRefreshRequest(error?.config)) {
@@ -132,7 +140,11 @@ request.interceptors.response.use(async(response: AxiosResponse<IResponse>) => {
     const code = Number(payload?.code)
     const isBusinessSuccess = code >= 200 && code < 300
     if (!isBusinessSuccess) {
-        const rawMessage = payload?.message || '系统出错，请联系管理员'
+        const videoRetry = isVideoRetryRequest(response.config)
+        if (videoRetry && code !== 401) {
+            throw new VideoRetryError(payload?.data?.retryReason)
+        }
+        const rawMessage = videoRetry ? '身份认证失败，请重新登录' : payload?.message || '系统出错，请联系管理员'
         const message = normalizeErrorMessage(rawMessage, response.config)
         if (code === 401 && canRefreshRequest(response.config)) {
             try {
