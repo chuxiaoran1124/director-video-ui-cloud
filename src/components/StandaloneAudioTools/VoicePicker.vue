@@ -17,7 +17,7 @@
         <div class="pager">
             <el-button size="small" :disabled="page === 1 || loading" @click="changePage(-1)">上一页</el-button>
             <span>第 {{ page }} 页 · {{ total }} 个声音</span>
-            <el-button size="small" :disabled="page * 20 >= total || loading" @click="changePage(1)">下一页</el-button>
+            <el-button size="small" :disabled="page * PAGE_SIZE >= total || loading" @click="changePage(1)">下一页</el-button>
         </div>
         <p v-if="error" role="alert">{{ error }}</p>
         <small>仅显示当前账号有权访问的云端声音；新训练声音完成后可在此搜索。</small>
@@ -33,6 +33,7 @@ import { normalizeAssetUrl } from '/@/utils/download'
 const props = defineProps<{ modelValue: number | null }>()
 defineEmits(['update:modelValue'])
 interface CloudVoice { id: number; name: string; url: string }
+const PAGE_SIZE = 20
 const keyword = ref('')
 const gender = ref('')
 const page = ref(1)
@@ -48,14 +49,26 @@ const error = ref('')
 let version = 0
 let disposed = false
 let mounted = false
-async function load() {
+async function load(requestedPage = page.value) {
     const ticket = ++version
+    const filters = { name: keyword.value.trim(), gender: gender.value }
+    const isCurrent = () => !disposed && ticket === version
     loading.value = true
     error.value = ''
     try {
-        const response = await getVoicePaginateList(page.value, 20, { name: keyword.value.trim(), gender: gender.value })
-        if (disposed || ticket !== version) return
+        let validPage = requestedPage
+        const response = await getVoicePaginateList(requestedPage, PAGE_SIZE, filters, requestedPage > 1)
+            .catch((failure: { invalidPage?: boolean }) => {
+                if (!isCurrent() || requestedPage <= 1 || failure?.invalidPage !== true) throw failure
+                // A stale total can make the requested page disappear. Do not
+                // keep it selected or loop if even the first page is invalid.
+                validPage = 1
+                page.value = 1
+                return getVoicePaginateList(1, PAGE_SIZE, filters)
+            })
+        if (!isCurrent()) return
         const result = response.data.data
+        page.value = validPage
         voices.value = result.data.map((voice: any) => ({
             id: Number(voice.id), name: voice.voiceName || voice.name,
             url: normalizeAssetUrl(voice.url || voice.voiceUrl || voice.audioUrl || '')
@@ -67,7 +80,11 @@ async function load() {
     finally { if (ticket === version) loading.value = false }
 }
 function search() { page.value = 1; void load() }
-function changePage(offset: number) { page.value += offset; void load() }
+function changePage(offset: number) {
+    const nextPage = page.value + offset
+    if (loading.value || nextPage < 1 || nextPage > Math.ceil(total.value / PAGE_SIZE)) return
+    void load(nextPage)
+}
 function stopPreview() {
     player.value?.pause()
     player.value?.removeAttribute('src')

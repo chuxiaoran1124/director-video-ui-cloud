@@ -974,10 +974,11 @@ export function getVoiceList(name?: string) {
  * @param search 搜索条件对象
  * @returns 返回音频列表及分页信�?
  */
-export function getVoicePaginateList(page: number = 1, pageSize: number = 20, search?: any) {
+export function getVoicePaginateList(page: number = 1, pageSize: number = 20, search?: any, silentInvalidPage = false) {
     return request({
         url: '/api/material/voice/paginate/',
         method: 'post',
+        silentInvalidPage,
         data: {
             page,
             pageSize,
