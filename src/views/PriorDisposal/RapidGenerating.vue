@@ -3,13 +3,17 @@
     <!-- 顶部状态切换与标题 -->
     <div class="mb-6 flex justify-between items-end">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">训练</h1>
-        <p class="text-slate-500 text-sm mt-1">一键训练数字人和声音资产，当前阶段先开放单条训练链路。</p>
+        <h1 class="text-2xl font-bold text-slate-800">{{ isIntranet ? '快速克隆生成' : '训练' }}</h1>
+        <p class="text-slate-500 text-sm mt-1">{{ isIntranet ? '一键克隆数字人和声音资产，支持批量任务追踪。' : '一键训练数字人和声音资产，当前阶段先开放单条训练链路。' }}</p>
       </div>
       <div v-if="!isCreating">
+        <el-button v-if="enableBatchCreate" size="large" @click="handleCreateBatch">
+          <el-icon class="mr-1"><el-icon-upload /></el-icon>
+          批量上传
+        </el-button>
         <el-button type="primary" size="large" @click="handleCreateNew">
           <el-icon class="mr-1"><el-icon-plus /></el-icon>
-          新建训练任务
+          {{ isIntranet ? '新建克隆任务' : '新建训练任务' }}
         </el-button>
       </div>
       <div v-else>
@@ -192,7 +196,7 @@
                   <el-icon><el-icon-video-camera /></el-icon>
                 </div>
                 <h3 class="text-2xl font-bold text-slate-800">上传克隆视频</h3>
-                <p class="text-slate-400 mt-2 max-w-sm">系统将从该视频中提取形象与声音特征，当前阶段不开放批量入口。</p>
+                <p class="text-slate-400 mt-2 max-w-sm">{{ isIntranet ? '系统将从视频中提取形象与声音特征，支持单条和批量上传。' : '系统将从该视频中提取形象与声音特征，当前阶段不开放批量入口。' }}</p>
              </div>
              <div v-if="uploadMode === 'single'" class="w-2/3 mx-auto">
                <el-upload ref="videoUploadRef" class="!w-full" drag action="#" :auto-upload="false" :on-change="handleFileChange" :on-exceed="handleVideoExceed" :limit="1" accept="video/mp4,.mov">
@@ -200,7 +204,7 @@
                   <div class="el-upload__text">拖拽视频到此处，或<em>点击上传</em></div>
                   <template #tip>
                     <div class="text-slate-400 text-xs mt-2">
-                      仅支持 MP4、MOV 格式，文件大小不超过 300MB。
+                      仅支持 MP4、MOV 格式，文件大小不超过 {{ MAX_VIDEO_SIZE_MB }}MB。
                       <span v-if="form.videoType === 0" class="text-red-500">竖版模式下视频宽高比需接近 9:16</span>
                     </div>
                   </template>
@@ -222,7 +226,7 @@
                  <div class="el-upload__text">拖拽多个竖版视频到此处，或<em>点击批量选择</em></div>
                  <template #tip>
                    <div class="text-slate-400 text-xs mt-2">
-                     批量上传仅支持竖版 9:16，中文，MP4/MOV，单个文件不超过 300MB。
+                     批量上传仅支持竖版 9:16，中文，MP4/MOV，单个文件不超过 {{ MAX_VIDEO_SIZE_MB }}MB。
                    </div>
                  </template>
                </el-upload>
@@ -288,6 +292,11 @@
                   <div class="text-sm text-slate-600 font-medium mb-2">核心语言</div>
                   <el-tag type="success" effect="light">中文</el-tag>
                 </div>
+              </div>
+              <div v-if="isIntranet" class="mt-4 pb-4 border-b border-slate-50 flex items-center gap-3">
+                <span class="text-sm text-slate-600 font-medium">视频是否含字幕</span>
+                <el-switch v-model="form.isSubtitle" active-text="有字幕" inactive-text="无字幕" />
+                <span class="text-xs text-slate-400">将影响字幕消除预处理步骤</span>
               </div>
               <div class="mt-4 pb-4 border-b border-slate-50 flex items-center gap-3">
                 <span class="text-sm text-slate-600 font-medium">视频有无声音</span>
@@ -506,6 +515,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import JSZip from 'jszip'
 import { useLayoutStore } from '/@/store/modules/layout'
 import { useTaskStore } from '/@/store/modules/task'
+import { isIntranet } from '/@/config/deploymentProfile'
 import { createFastTask, getFastTaskList, deleteFastTask, retryFastTask, getFastTaskDetail, validateDigitalHumanTaskName, getFastTaskWaitingBefore } from '/@/api/material'
 import { getUserList, IUserListItem } from '/@/api/user'
 import { fetchDirectBlob, fetchProxyBlob, normalizeAssetUrl, sanitizeFileName, triggerBlobDownload } from '/@/utils/download'
@@ -526,7 +536,7 @@ let listPollTimer: ReturnType<typeof setInterval> | null = null
 const layoutStore = useLayoutStore()
 const taskStore = useTaskStore()
 const isPlatformSuperAdmin = computed(() => layoutStore.getUserInfo.isPlatformSuperAdmin)
-const canFilterCreator = computed(() => Boolean(
+const canFilterCreator = computed(() => !isIntranet && Boolean(
   layoutStore.getUserInfo.isPlatformSuperAdmin
   || layoutStore.getUserInfo.permissionFlags?.canManageUsers
 ))
@@ -540,12 +550,12 @@ const previewVideoRef = ref<HTMLVideoElement | null>(null)
 const previewAudioRef = ref<HTMLAudioElement | null>(null)
 const assetExporting = ref(false)
 // 云上版当前只开放单条快速克隆，批量入口统一隐藏。
-const enableBatchCreate = false
+const enableBatchCreate = isIntranet
 const uploadMode = ref<'single' | 'batch'>('single')
 const batchUploadRef = ref()
 const batchSubmitting = ref(false)
 
-const MAX_VIDEO_SIZE_MB = 300
+const MAX_VIDEO_SIZE_MB = isIntranet ? 150 : 300
 const MAX_VIDEO_SIZE = MAX_VIDEO_SIZE_MB * 1024 * 1024
 
 type BatchUploadStatus = 'validating' | 'ready' | 'uploading' | 'uploaded' | 'submitted' | 'failed'

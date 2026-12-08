@@ -117,6 +117,7 @@ import icon from '/@/assets/img/icon.png'
 import { changePassword } from '/@/api/user'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { getRoleDisplayName } from '/@/utils/productLabels'
+import { isIntranet } from '/@/config/deploymentProfile'
 
 
 interface IBreadcrumbList {
@@ -161,6 +162,7 @@ export default defineComponent ({
         const passwordDialogVisible = ref(false)
         const passwordSubmitting = ref(false)
         const accountDisplayName = computed(() => {
+            if (isIntranet) return getUserInfo.value.name || getUserInfo.value.username
             if (getUserInfo.value.isPlatformSuperAdmin) {
                 return '平台管理员'
             }

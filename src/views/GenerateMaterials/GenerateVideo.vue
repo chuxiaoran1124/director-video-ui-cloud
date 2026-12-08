@@ -333,7 +333,7 @@
               </el-col>
             </el-row>
 
-            <el-row v-if="enableAdvancedPostProcess && videoForm.mode === 0" :gutter="20" class="mt-2">
+            <el-row v-if="enableSubtitlePostProcess && videoForm.mode === 0" :gutter="20" class="mt-2">
                                       <el-col :span="12">
                                         <el-form-item class="!mb-2">
                                           <template #label><span class="text-gray-700">启用字幕</span></template>
@@ -351,7 +351,7 @@
                         </el-row>
 
             <!-- 角标选择 -->
-            <el-row :gutter="20" class="mt-2" v-if="enableAdvancedPostProcess && videoForm.videoType !== 1">
+            <el-row :gutter="20" class="mt-2" v-if="enableCornerMarkPostProcess && videoForm.videoType !== 1">
               <el-col :span="24">
                 <el-form-item class="!mb-2">
                                     <div class="flex items-start gap-3">
@@ -398,7 +398,7 @@
               </el-col>
             </el-row>
 
-            <el-row :gutter="20" class="mt-2" v-if="enableAdvancedPostProcess && videoForm.videoType !== 1">
+            <el-row :gutter="20" class="mt-2" v-if="enableBannerOverlayPostProcess && videoForm.videoType !== 1">
               <el-col :span="24">
                 <el-form-item class="!mb-2">
                   <div class="flex items-start gap-3">
@@ -1067,7 +1067,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as ElIcon from '@element-plus/icons-vue'
 import { Search } from '@element-plus/icons-vue'
 import JSZip from 'jszip'
-import { getTenantDetail } from '/@/api/tenant'
+import { getDeploymentRuntimeConfig } from '/@/api/deploymentRuntime'
+import { isIntranet } from '/@/config/deploymentProfile'
 import { useLayoutStore } from '/@/store/modules/layout'
 import { useTaskStore } from '/@/store/modules/task'
 import { createVideoTask, createAudioVideoTask, getVideoTaskList, getVideoTaskWaiting, deleteVideoTask, retryVideoTask, getVoiceList, getVoicePaginateList, getDigitalHumanList, getDigitalHumanPaginateList, getVideoTaskDetail, getBindingList, getScriptPaginateList, getScriptHistoryList, createScript, createScriptHistory, getCornerMarkList, toTopCornerMark, getSubtitlePreviewFrame, getRecentCornerMarks, recordRecentCornerMark, downloadFileByProxy } from '/@/api/material'
@@ -1100,7 +1101,7 @@ const searchGender = ref('')
 const creatorUserId = ref<number | ''>('')
 const creatorOptions = ref<IUserListItem[]>([])
 const creatorOptionsLoading = ref(false)
-const canFilterCreator = computed(() => Boolean(
+const canFilterCreator = computed(() => !isIntranet && Boolean(
   layoutStore.getUserInfo.isPlatformSuperAdmin
   || layoutStore.getUserInfo.permissionFlags?.canManageUsers
 ))
@@ -1664,7 +1665,7 @@ const currentBannerOverlaySubmitUrl = computed(() => {
 })
 
 const shouldApplySubtitle = computed(() => {
-  if (!enableAdvancedPostProcess.value) return false
+  if (!enableSubtitlePostProcess.value) return false
   if (videoForm.mode !== 0 || videoForm.videoType !== 0 || videoForm.language === 'th') return false
   return videoForm.subtitleSelector === 1
 })
@@ -1721,7 +1722,7 @@ const resetPostProcessSelections = () => {
 }
 
 const loadTenantRuntimeConfig = async () => {
-  if (!currentTenantId.value) {
+  if (!isIntranet && !currentTenantId.value) {
     tenantRuntimeConfig.enablePostProcessPipeline = false
     tenantRuntimeConfig.enableAudioDrive = false
     tenantRuntimeConfig.enableSubtitlePostProcess = false
@@ -1732,7 +1733,7 @@ const loadTenantRuntimeConfig = async () => {
   }
 
   try {
-    const response = await getTenantDetail(currentTenantId.value)
+    const response = await getDeploymentRuntimeConfig(currentTenantId.value)
     const runtimeConfig = response.data?.data?.runtimeConfig || {}
     tenantRuntimeConfig.enablePostProcessPipeline = Boolean(runtimeConfig.enablePostProcessPipeline)
     tenantRuntimeConfig.enableAudioDrive = runtimeConfig.enableAudioDrive !== false
@@ -1750,9 +1751,12 @@ const loadTenantRuntimeConfig = async () => {
 
   if (!tenantRuntimeConfig.enablePostProcessPipeline) {
     resetPostProcessSelections()
-  } else if (videoForm.subtitleSelector !== 1) {
+  } else if (tenantRuntimeConfig.enableSubtitlePostProcess && videoForm.subtitleSelector !== 1) {
     videoForm.subtitleSelector = 1
   }
+  if (!tenantRuntimeConfig.enableSubtitlePostProcess) videoForm.subtitleSelector = 0
+  if (!tenantRuntimeConfig.enableCornerMarkPostProcess) videoForm.cornerMark = ''
+  if (!tenantRuntimeConfig.enableBannerOverlayPostProcess) selectedBannerOverlayId.value = ''
 
   if (!tenantRuntimeConfig.enableAudioDrive && videoForm.mode === 1) {
     videoForm.mode = 0
@@ -1838,6 +1842,9 @@ const tenantRuntimeConfig = reactive({
 
 const currentTenantId = computed(() => Number(layoutStore.getCurrentTenant?.id || 0))
 const enableAdvancedPostProcess = computed(() => tenantRuntimeConfig.enablePostProcessPipeline)
+const enableSubtitlePostProcess = computed(() => enableAdvancedPostProcess.value && tenantRuntimeConfig.enableSubtitlePostProcess)
+const enableCornerMarkPostProcess = computed(() => enableAdvancedPostProcess.value && tenantRuntimeConfig.enableCornerMarkPostProcess)
+const enableBannerOverlayPostProcess = computed(() => enableAdvancedPostProcess.value && tenantRuntimeConfig.enableBannerOverlayPostProcess)
 const enableAudioDrive = computed(() => tenantRuntimeConfig.enableAudioDrive)
 // 通宵预排是任务级别的低优先级队列：普通任务清空后才执行，不绑定固定时间窗。
 const enableOvernightDispatch = true
@@ -3181,14 +3188,15 @@ const batchDownloadVideos = async () => {
     if (result.failed) {
       await ElMessageBox.alert(describeZipVideoFailures(result), '批量下载完成（部分失败）', { type: 'warning', confirmButtonText: '知道了' })
     } else {
-      ElMessage.success(`成功打包 ${result.success} 个视频`)
+      ElMessage.success(result.streaming ? `已保存 ${result.success} 个视频到 ZIP` : `已打包 ${result.success} 个视频${(result.archives || 0) > 1 ? `，共 ${result.archives} 个 ZIP，请确认全部保存` : '，请确认浏览器下载结果'}`)
     }
     if (invalidCount > 0) {
       ElMessage.info(`${invalidCount} 个视频跳过（未完成或无URL）`)
     }
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'DOWNLOAD_CANCELLED') return
     console.error('ZIP打包失败:', error)
-    ElMessage.error('打包文件失败，请重试')
+    ElMessage.error(error?.message || '打包文件失败，请重试')
   } finally {
     videoZipVisible.value = false
   }
@@ -3289,7 +3297,9 @@ const openHumanSelector = async () => {
   }
 }
 
+let humanPickerRequestVersion = 0
 const loadMoreHumans = async () => {
+  const requestVersion = ++humanPickerRequestVersion
   humanSelectorDialog.loading = true
   try {
     // 从 API 加载下一页数字人数据，并传入视频方向参数
@@ -3300,6 +3310,7 @@ const loadMoreHumans = async () => {
     searchParams.type = videoForm.videoType
     searchParams.language = videoForm.language
     const response = await getDigitalHumanPaginateList(humanSelectorDialog.page, humanSelectorDialog.pageSize, searchParams)
+    if (requestVersion !== humanPickerRequestVersion) return
     
     if (response.data && response.data.data) {
       const data = response.data.data
@@ -3334,10 +3345,11 @@ const loadMoreHumans = async () => {
       }
     }
   } catch (error) {
+    if (requestVersion !== humanPickerRequestVersion) return
     console.error('加载数字人失败:', error)
     ElMessage.error('加载数字人失败')
   } finally {
-    humanSelectorDialog.loading = false
+    if (requestVersion === humanPickerRequestVersion) humanSelectorDialog.loading = false
   }
 }
 
@@ -3500,7 +3512,9 @@ const openVoiceSelector = async () => {
   }
 }
 
+let voicePickerRequestVersion = 0
 const loadMoreVoices = async () => {
+  const requestVersion = ++voicePickerRequestVersion
   voiceSelectorDialog.loading = true
   try {
     // 加载配音时传入 language 参数
@@ -3508,6 +3522,7 @@ const loadMoreVoices = async () => {
     if (voiceSelectorDialog.search) searchParams.name = voiceSelectorDialog.search
     searchParams.language = videoForm.language
     const response = await getVoicePaginateList(voiceSelectorDialog.page, voiceSelectorDialog.pageSize, searchParams)
+    if (requestVersion !== voicePickerRequestVersion) return
     
     if (response.data && response.data.data) {
       const data = response.data.data
@@ -3540,10 +3555,11 @@ const loadMoreVoices = async () => {
       }
     }
   } catch (error) {
+    if (requestVersion !== voicePickerRequestVersion) return
     console.error('加载配音失败:', error)
     ElMessage.error('加载配音失败')
   } finally {
-    voiceSelectorDialog.loading = false
+    if (requestVersion === voicePickerRequestVersion) voiceSelectorDialog.loading = false
   }
 }
 

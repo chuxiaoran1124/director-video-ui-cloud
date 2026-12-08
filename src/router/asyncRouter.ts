@@ -1,5 +1,6 @@
 import { IMenubarList } from '/@/type/store/layout'
 import { routeTitleMap } from '/@/utils/productLabels'
+import { isIntranet } from '/@/config/deploymentProfile'
 
 const modules = import.meta.glob('../views/**/**.vue')
 
@@ -48,6 +49,7 @@ Object.keys(modules).forEach((key) => {
 function resolveComponent(componentName: string) {
     const normalized = componentName.replace(/\.vue$/i, '').replace(/^\//, '')
     const lastSegment = normalized.split('/').pop() || normalized
+    if (isIntranet && lastSegment === 'UserManagement') return () => import('/@/intranet/views/UserManagement.vue')
     return (
         components[componentName] ||
         components[normalized] ||
@@ -155,7 +157,7 @@ function normalizeRoutes(routes: IMenubarList[]): IMenubarList[] {
             ...route,
             meta: {
                 icon: route.meta?.icon || '',
-                title: routeTitleMap[route.name] || route.meta?.title || route.name,
+                title: (isIntranet ? route.meta?.title : routeTitleMap[route.name]) || route.meta?.title || route.name,
                 permission: route.meta?.permission || [],
                 activeMenu: route.meta?.activeMenu,
                 noCache: route.meta?.noCache,

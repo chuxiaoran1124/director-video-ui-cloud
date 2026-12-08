@@ -19,3 +19,8 @@ logs/
 # Local runtime configuration (examples stay tracked)
 .env.local
 .env.*.local
+测试文件/迁移验收/*-dist*/
+测试文件/迁移验收/*.png
+*.local.json
+dist-cloud-acceptance*/
+dist-intranet-acceptance*/

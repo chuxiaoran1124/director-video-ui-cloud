@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { isIntranet } from '/@/config/deploymentProfile'
 import {
     getCurrentTenant,
     getRouterList,
@@ -394,6 +395,7 @@ export const useLayoutStore = defineStore({
             this.tenantList = normalizeTenantSummaryList(data.tenantList || [])
         },
         async syncTenantList(): Promise<void> {
+            if (isIntranet) { this.tenantList = []; return }
             if (!this.status.ACCESS_TOKEN) {
                 this.tenantList = []
                 return
@@ -430,6 +432,14 @@ export const useLayoutStore = defineStore({
             await router.push(nextPath)
         },
         async initializeUserState(): Promise<void> {
+            if (isIntranet) {
+                const response = await getUser()
+                this.userInfo = { ...buildDefaultUserInfo(), ...response.data.data }
+                this.currentTenant = null
+                this.tenantList = []
+                this.status.isUserLoaded = true
+                return
+            }
             const [userResponse, tenantResponse] = await Promise.all([getUser(), getCurrentTenant()])
             this.userInfo = {
                 ...buildDefaultUserInfo(),
@@ -452,6 +462,12 @@ export const useLayoutStore = defineStore({
             if (!this.status.ACCESS_TOKEN) {
                 this.status.ACCESS_TOKEN = sessionStorage.getItem(ACCESS_TOKEN_KEY) || ''
             }
+            if (isIntranet) {
+                if (!this.status.ACCESS_TOKEN) throw new Error('请先登录')
+                if (!this.status.isUserLoaded) await this.initializeUserState()
+                if (!this.status.isRoutesLoaded) await this.loadDynamicRoutes()
+                return
+            }
             const legacyRefreshToken = sessionStorage.getItem(REFRESH_TOKEN_KEY) || ''
             if (legacyRefreshToken) await this.refreshSession(legacyRefreshToken)
             if (!this.status.ACCESS_TOKEN) {
@@ -472,6 +488,7 @@ export const useLayoutStore = defineStore({
             }
         },
         async refreshSession(legacyToken?: string): Promise<void> {
+            if (isIntranet) throw new Error('登录已过期，请重新登录')
             if (!refreshSessionPromise) {
                 refreshSessionPromise = (async () => {
                     const response = await refreshWithCrossTabLock(legacyToken)
@@ -505,7 +522,7 @@ export const useLayoutStore = defineStore({
             this.status.isLoggingOut = true
             const refreshValue = sessionStorage.getItem(REFRESH_TOKEN_KEY) || ''
             try {
-                await logoutRequest(refreshValue)
+                if (!isIntranet) await logoutRequest(refreshValue)
             } catch {
                 console.warn('退出登录接口调用失败，已本地清理登录态')
             } finally {

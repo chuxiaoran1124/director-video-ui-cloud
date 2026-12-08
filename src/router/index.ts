@@ -1,12 +1,19 @@
 import { createRouter, createWebHashHistory, RouteRecordRaw } from 'vue-router'
 import { IMenubarList } from '/@/type/store/layout'
 import { components } from '/@/router/asyncRouter'
+import { isIntranet } from '/@/config/deploymentProfile'
 
 export const allowRouter: Array<IMenubarList> = [
     {
         name: 'Root',
         path: '/',
-        component: 'LayoutBlank',
+        component: isIntranet ? 'Layout' : 'LayoutBlank',
+        ...(isIntranet ? {
+            children: [{
+                name: 'IntranetWorkplace', path: '/Dashboard/Workplace', component: 'Dashboard/Workplace',
+                meta: { title: '工作台', icon: 'el-icon-tools' }
+            }]
+        } : {}),
         meta: {
             title: '首页跳转',
             icon: '',

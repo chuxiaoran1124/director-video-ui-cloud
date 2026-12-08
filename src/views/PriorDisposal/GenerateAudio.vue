@@ -271,7 +271,7 @@ const previewingId = ref<number | null>(null)
 const previewDialogVisible = ref(false)
 const previewTitle = ref('')
 const previewMediaRef = ref<HTMLMediaElement | null>(null)
-let previewMediaSrc = ''
+const previewMediaSrc = ref('')
 const isVideoPreview = ref(false)
 let nameValidateTimer: number | null = null
 
@@ -402,10 +402,10 @@ const stopPreviewAudio = () => {
     previewMediaRef.value.pause()
     previewMediaRef.value.currentTime = 0
   }
-  if (previewMediaSrc && previewMediaSrc.startsWith('blob:')) {
-    URL.revokeObjectURL(previewMediaSrc)
+  if (previewMediaSrc.value && previewMediaSrc.value.startsWith('blob:')) {
+    URL.revokeObjectURL(previewMediaSrc.value)
   }
-  previewMediaSrc = ''
+  previewMediaSrc.value = ''
 }
 
 const handlePauseStop = () => {
@@ -435,7 +435,7 @@ const handlePreview = async (task: VoiceTask) => {
     console.log('[AudioPreview] raw url:', task.url, '| parsed url:', finalUrl)
     const lowerUrl = finalUrl.toLowerCase()
     isVideoPreview.value = lowerUrl.includes('.mp4')
-    previewMediaSrc = finalUrl
+    previewMediaSrc.value = finalUrl
     previewTitle.value = task.name || ''
     previewDialogVisible.value = true
     setTimeout(() => {

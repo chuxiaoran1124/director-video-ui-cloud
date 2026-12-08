@@ -21,13 +21,18 @@ const proxy = (list: [string, string][]) => {
 export default ({ command, mode }: ConfigEnv): UserConfigExport => {
     const root = process.cwd()
     const env = loadEnv(mode, root) as unknown as ImportMetaEnv
+    const deploymentProfile = process.env.VITE_DEPLOY_PROFILE || env.VITE_DEPLOY_PROFILE || 'cloud'
+    if (!['cloud', 'intranet'].includes(deploymentProfile)) {
+        throw new Error('VITE_DEPLOY_PROFILE must be cloud or intranet')
+    }
     const prodMock = false
     const buildTime = new Date().toISOString()
     const buildId = process.env.APP_BUILD_ID || buildTime
     return {
         base: './',
         define: {
-            __APP_BUILD_ID__: JSON.stringify(buildId)
+            __APP_BUILD_ID__: JSON.stringify(buildId),
+            'import.meta.env.VITE_DEPLOY_PROFILE': JSON.stringify(deploymentProfile)
         },
         resolve: {
             alias: setAlias([
@@ -63,14 +68,14 @@ export default ({ command, mode }: ConfigEnv): UserConfigExport => {
                     this.emitFile({
                         type: 'asset',
                         fileName: 'version.json',
-                        source: JSON.stringify({ version: buildId, builtAt: buildTime })
+                        source: JSON.stringify({ version: buildId, builtAt: buildTime, profile: deploymentProfile })
                     })
                 }
             },
             vue(),
             viteMockServe({
                 mockPath: 'mock',
-                localEnabled: command === 'serve',
+                localEnabled: command === 'serve' && deploymentProfile === 'cloud' && String(env.VITE_ENABLE_MOCK) === 'true',
                 prodEnabled: command !== 'serve' && prodMock,
                 //  这样可以控制关闭mock的时候不让mock打包到最终代码内
                 injectCode: `

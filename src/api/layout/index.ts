@@ -1,6 +1,8 @@
 import request from '/@/utils/request'
 import { AxiosResponse } from 'axios'
 import { IMenubarList, ITenantSummary, IUserInfo } from '/@/type/store/layout'
+import { isIntranet } from '/@/config/deploymentProfile'
+import { legacyUser, legacyRouteTree } from '/@/intranet/adapters'
 
 const api = {
     login: '/api/user/login/',
@@ -54,6 +56,13 @@ export interface IPlatformLoginEntryStatusResponse {
 }
 
 export function login(param: ILoginParam): Promise<AxiosResponse<IResponse<ILoginResponse>>> {
+    if (isIntranet) {
+        return request({ url: '/api/users/login/', method: 'post',
+            data: { username: param.username, password: param.password }
+        }).then((response: any) => ({ ...response, data: { ...response.data,
+            data: { accessToken: response.data.data.token, refreshToken: '', currentTenant: null, tenantList: [] }
+        } }))
+    }
     return request({
         url: api.login,
         method: 'post',
@@ -133,6 +142,10 @@ export function logout(refreshTokenValue?: string): Promise<AxiosResponse<IRespo
 }
 
 export function getUser(): Promise<AxiosResponse<IResponse<IUserInfo>>> {
+    if (isIntranet) {
+        return request({ url: '/api/User/getUser', method: 'get', hideLoading: true })
+            .then((response: any) => ({ ...response, data: { ...response.data, data: legacyUser(response.data.data) } }))
+    }
     return request({
         url: api.currentUser,
         method: 'get',
@@ -149,6 +162,10 @@ export function getCurrentTenant(): Promise<AxiosResponse<IResponse<ITenantSumma
 }
 
 export function getRouterList(): Promise<AxiosResponse<IResponse<Array<IMenubarList>>>> {
+    if (isIntranet) {
+        return request({ url: '/api/users/get-route/', method: 'get', hideLoading: true })
+            .then((response: any) => ({ ...response, data: { ...response.data, data: legacyRouteTree(response.data.data) } }))
+    }
     return request({
         url: api.getRouteList,
         method: 'get',

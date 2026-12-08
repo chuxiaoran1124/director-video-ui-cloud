@@ -1,6 +1,7 @@
 import { useLayoutStore } from '/@/store/modules/layout'
 import axios, { AxiosResponse } from 'axios'
 import { ElLoading, ElNotification } from 'element-plus'
+import { isIntranet } from '/@/config/deploymentProfile'
 
 const GENERIC_MASKED_ERROR_MESSAGE = '请求失败，请联系管理员'
 const SILENT_GATEWAY_STATUSES = new Set([504])
@@ -26,6 +27,7 @@ const request = axios.create({
 })
 
 const shouldMaskErrorMessage = () => {
+    if (isIntranet) return false
     try {
         const layoutStore = useLayoutStore()
         return Boolean(layoutStore.getStatus.ACCESS_TOKEN) && !layoutStore.getUserInfo.isPlatformSuperAdmin
@@ -58,7 +60,7 @@ const buildRejectedError = (message: string, rawMessage: string, status?: number
     })
 }
 
-const canRefreshRequest = (config: any) => Boolean(config && !config._authRetried && !AUTH_ENDPOINT_PATTERN.test(String(config.url || '')))
+const canRefreshRequest = (config: any) => !isIntranet && Boolean(config && !config._authRetried && !AUTH_ENDPOINT_PATTERN.test(String(config.url || '')))
 
 const refreshForRetry = async (config: any) => {
     const previousToken = String(config.headers?.Authorization || '')

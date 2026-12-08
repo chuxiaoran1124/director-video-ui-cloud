@@ -1,6 +1,8 @@
 import request from '/@/utils/request'
 import { AxiosResponse } from 'axios'
 import { IMenubarList } from '/@/type/store/layout'
+import { isIntranet } from '/@/config/deploymentProfile'
+import { useLayoutStore } from '/@/store/modules/layout'
 
 export interface IUserListItem {
     userId: number
@@ -162,6 +164,12 @@ export function checkUserUnique(payload: { tenantId?: number; username?: string;
 }
 
 export function changePassword(payload: { oldPassword: string; newPassword: string }): Promise<AxiosResponse<IResponse<null>>> {
+    if (isIntranet) {
+        return request({ url: '/api/users/change-password/', method: 'post', data: {
+            user_id: useLayoutStore().getUserInfo.userId,
+            old_password: payload.oldPassword, new_password: payload.newPassword
+        } })
+    }
     return request({
         url: '/api/user/change-password/',
         method: 'post',

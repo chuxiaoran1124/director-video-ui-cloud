@@ -131,7 +131,7 @@ const editFormRef = ref<any>(null)
 import { listToTree } from '/@/utils/tools'
 import * as ElIcons from '@element-plus/icons-vue'
 
-interface INode { key: string; name?: string; path?: string; title?: string; icon?: string; children?: INode[]; level?: number; expanded?: boolean }
+interface INode { key: string; name?: string; path?: string; title?: string; icon?: string; component?: string; children?: INode[]; level?: number; expanded?: boolean }
 
 const treeTableData = ref<INode[]>([])
 const tableKey = ref<number>(1)
@@ -165,6 +165,7 @@ function buildTreeNodes(data: any[], level = 1): INode[] {
       key: item.id?.toString() || (item.name || item.path || Math.random()).toString(),
       name: item.name,
       path: item.path,
+      component: item.component,
       title: item.meta?.title || item.name || item.path,
       icon: item.meta?.icon,
       children,
@@ -222,9 +223,9 @@ function filterTree(nodes: INode[], kw: string): INode[] {
   const k = kw.toLowerCase()
   const res: INode[] = []
   for (const n of nodes) {
-    const title = (n.title || n.name || n.path || '').toLowerCase()
+    const matches = [n.title, n.name, n.path].some(value => String(value || '').toLowerCase().includes(k))
     const children = n.children && n.children.length ? filterTree(n.children, kw) : []
-    if (title.includes(k) || children.length) {
+    if (matches || children.length) {
       res.push({ ...n, children })
     }
   }
@@ -388,7 +389,7 @@ function expandAncestors(nodes: INode[], keys: string[]) {
 
 async function deleteRouteHandler(row: INode) {
   try {
-    await ElMessageBox.confirm(`确认删除路由：${row.title || row.path} ?`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(`确认删除路由：${row.title || row.path} ?`, '提示', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
     const res = await deleteRoute(Number(row.key))
     if (res.data && res.data.code === 200) {
       ElMessage.success(res.data.message || '删除成功')
@@ -416,7 +417,7 @@ function showEdit(row: INode) {
     name: row.name || '',
     path: row.path || '',
     icon: row.icon || '',
-    component: row.name || '',
+    component: row.component || row.name || '',
     hasChildren: !!(row.children && row.children.length)
   }
   editDialogVisible.value = true

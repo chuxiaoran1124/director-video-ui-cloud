@@ -72,6 +72,7 @@ import { ElNotification, FormInstance, FormRules } from 'element-plus'
 import { getPlatformLoginEntryStatus } from '/@/api/layout'
 import { useLayoutStore } from '/@/store/modules/layout'
 import ComplianceFooter from '/@/components/ComplianceFooter/index.vue'
+import { isIntranet } from '/@/config/deploymentProfile'
 
 const layoutStore = useLayoutStore()
 const route = useRoute()
@@ -118,6 +119,7 @@ const panelTitle = computed(() => {
 })
 
 const panelDescription = computed(() => {
+    if (isIntranet) return '请输入内网账号和密码登录系统。'
     if (gateChecking.value) {
         return '系统正在确认当前浏览器是否已经通过平台入口授权。'
     }
@@ -128,6 +130,7 @@ const panelDescription = computed(() => {
 })
 
 const footerText = computed(() => {
+    if (isIntranet) return '如无法登录，请联系内网管理员。'
     if (canUsePasswordLogin.value) {
         return '如无法进入，请联系管理员确认访问链接、账号状态和当前网络是否符合要求。'
     }
@@ -205,6 +208,12 @@ const getStoredLoginGrantToken = (entryType: string) => {
 }
 
 const validatePasswordLoginGate = async() => {
+    if (isIntranet) {
+        gateChecking.value = false
+        canUsePasswordLogin.value = true
+        currentPlatformGrantToken.value = ''
+        return
+    }
     gateChecking.value = true
     const grantToken = getPlatformGrantTokenFromRoute()
     const entryFlag = getPlatformEntryFlagFromRoute()

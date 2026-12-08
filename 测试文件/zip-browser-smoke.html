@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>视频 ZIP 低内存隔离测试</title>
+<style>body{font:16px system-ui;margin:36px;max-width:900px}button{padding:12px;margin-right:12px}pre{white-space:pre-wrap;background:#f1f5f9;padding:20px}</style>
+<h1>视频 ZIP 低内存隔离测试</h1>
+<p>只使用本机生成的数据，不读取客户视频、不访问生产 API。测试文件验证后删除。</p>
+<button id="small">测试 2 条</button><button id="large">测试 50 条 / 2.18 GB</button>
+<pre id="result">等待测试</pre>
+<script type="module" src="./zip-browser-smoke.ts"></script>
+</html>

@@ -147,14 +147,14 @@
           </div>
         </section>
 
-        <section class="create-section">
+        <section v-if="hasEnhancements" class="create-section">
           <div class="section-heading-row">
             <div><strong>需要的增强能力</strong><p>只选择本计划需要的能力；具体样式在第一个执行项中配置。</p></div>
           </div>
           <el-checkbox-group v-model="planForm.processTypes" class="feature-checkboxes">
-            <el-checkbox label="subtitle" border>字幕</el-checkbox>
-            <el-checkbox label="corner_mark" border>角标</el-checkbox>
-            <el-checkbox label="banner_overlay" border>横幅</el-checkbox>
+            <el-checkbox v-if="enhancementEnabled.subtitle" label="subtitle" border>字幕</el-checkbox>
+            <el-checkbox v-if="enhancementEnabled.corner_mark" label="corner_mark" border>角标</el-checkbox>
+            <el-checkbox v-if="enhancementEnabled.banner_overlay" label="banner_overlay" border>横幅</el-checkbox>
           </el-checkbox-group>
         </section>
       </el-form>
@@ -165,7 +165,7 @@
     </el-dialog>
 
     <el-drawer v-model="detail.visible" class="batch-detail-drawer" title="批量数字人生成详情" size="96%" destroy-on-close @closed="closeDetail">
-      <div v-if="detail.plan" class="detail-page">
+      <div v-if="detail.plan && !detail.loading" class="detail-page">
         <div class="detail-title-row">
           <div>
             <div class="eyebrow">批量计划 #{{ detail.plan.id }}</div>
@@ -180,12 +180,12 @@
             <p>{{ detail.plan.script?.content }}</p>
           </div>
           <div class="summary-card plan-settings-summary">
-            <div class="summary-setting-block">
+            <div v-if="hasEnhancements" class="summary-setting-block">
               <span class="summary-title">增强能力</span>
               <el-checkbox-group v-if="detail.plan.statusKey === 'draft'" v-model="planForm.processTypes" class="summary-feature-checkboxes">
-                <el-checkbox label="subtitle" border>字幕</el-checkbox>
-                <el-checkbox label="corner_mark" border>角标</el-checkbox>
-                <el-checkbox label="banner_overlay" border>横幅</el-checkbox>
+                <el-checkbox v-if="enhancementEnabled.subtitle" label="subtitle" border>字幕</el-checkbox>
+                <el-checkbox v-if="enhancementEnabled.corner_mark" label="corner_mark" border>角标</el-checkbox>
+                <el-checkbox v-if="enhancementEnabled.banner_overlay" label="banner_overlay" border>横幅</el-checkbox>
               </el-checkbox-group>
               <div v-else class="summary-tags"><el-tag v-for="type in detail.plan.processTypes" :key="type" size="small" effect="plain">{{ processTypeLabel(type) }}</el-tag><em v-if="!detail.plan.processTypes.length">无</em></div>
             </div>
@@ -404,7 +404,7 @@
       </div>
       <el-skeleton v-else :rows="8" animated />
       <template #footer>
-        <div v-if="detail.plan" class="detail-footer-actions">
+        <div v-if="detail.plan && !detail.loading" class="detail-footer-actions">
           <el-button :loading="detail.loading" @click="refreshDetail"><el-icon><Refresh /></el-icon>刷新</el-button>
           <template v-if="detail.plan.statusKey === 'draft'">
             <el-button :loading="detail.saving" @click="saveDraftConfiguration(true)">保存草稿</el-button>
@@ -508,6 +508,8 @@ import VideoZipProgress from '/@/components/VideoZipProgress.vue'
 import { describeZipVideoFailures, directVideoUrl, downloadVideoDirect, downloadVideoZip, type ZipProgress } from '/@/utils/download'
 import { getUserList, type IUserListItem } from '/@/api/user'
 import { useLayoutStore } from '/@/store/modules/layout'
+import { isIntranet } from '/@/config/deploymentProfile'
+import { getDeploymentRuntimeConfig } from '/@/api/deploymentRuntime'
 import {
   cancelVideoBatchPlan,
   createVideoBatchPlan,
@@ -566,6 +568,37 @@ const DEFAULT_SUBTITLE_CONFIG = {
 const DEFAULT_HUMAN_PICKER_SCALE = 1
 const tableHeaderStyle = { background: '#f7f9fc', color: '#536174', fontWeight: '600' }
 const layoutStore = useLayoutStore()
+const enhancementEnabled = reactive<Record<string, boolean>>({ subtitle: isIntranet, corner_mark: isIntranet, banner_overlay: isIntranet })
+const hasEnhancements = computed(() => Object.values(enhancementEnabled).some(Boolean))
+let enhancementRuntimeGeneration = 0
+
+function sanitizeEnhancementSelections() {
+  planForm.processTypes = planForm.processTypes.filter(type => enhancementEnabled[type])
+  planForm.performerConfigs.forEach(config => {
+    config.postProcessConfig.processTypes = [...planForm.processTypes]
+    if (!enhancementEnabled.subtitle) { config.postProcessConfig.subtitleSelector = 0; config.postProcessConfig.subtitleConfig = {} }
+    if (!enhancementEnabled.corner_mark) config.postProcessConfig.cornerMarkId = null
+    if (!enhancementEnabled.banner_overlay) config.postProcessConfig.bannerOverlayId = null
+  })
+}
+
+async function loadEnhancementRuntime() {
+  const generation = ++enhancementRuntimeGeneration
+  Object.keys(enhancementEnabled).forEach(key => { enhancementEnabled[key] = false })
+  sanitizeEnhancementSelections()
+  const tenantId = Number(layoutStore.getCurrentTenant?.id || 0)
+  if (!isIntranet && !tenantId) return
+  try {
+    const response = await getDeploymentRuntimeConfig(tenantId)
+    if (generation !== enhancementRuntimeGeneration) return
+    const runtime = response.data.data?.runtimeConfig || {}
+    const pipeline = runtime.enablePostProcessPipeline === true
+    enhancementEnabled.subtitle = pipeline && runtime.enableSubtitlePostProcess === true
+    enhancementEnabled.corner_mark = pipeline && runtime.enableCornerMarkPostProcess === true
+    enhancementEnabled.banner_overlay = pipeline && runtime.enableBannerOverlayPostProcess === true
+  } catch { /* Keep controls hidden if runtime configuration cannot be read. */ }
+  if (generation === enhancementRuntimeGeneration) sanitizeEnhancementSelections()
+}
 const listLoading = ref(false)
 const planList = ref<BatchPlan[]>([])
 const planPage = ref(1)
@@ -592,7 +625,7 @@ let listRefreshTimer: number | null = null
 let listRequestSequence = 0
 let activeListRequest = 0
 
-const canFilterTaskCreator = computed(() => Boolean(
+const canFilterTaskCreator = computed(() => !isIntranet && Boolean(
   layoutStore.getUserInfo.isPlatformSuperAdmin
   || layoutStore.getUserInfo.permissionFlags?.canManageUsers
 ))
@@ -884,6 +917,7 @@ function handleScriptTabChange(name: string | number) { scriptSelector.mode = St
 function selectScript(script: ScriptOption) { planForm.scriptSource = scriptSelector.mode; planForm.scriptId = scriptSelector.mode === 'library' ? script.id : null; planForm.historyId = scriptSelector.mode === 'history' ? script.id : null; planForm.scriptContent = script.content; scriptSelector.visible = false; ElMessage.success('脚本已选入') }
 
 async function createDraftPlan() {
+  sanitizeEnhancementSelections()
   const valid = await createFormRef.value?.validate?.().catch(() => false)
   if (!valid) return
   createDialog.submitting = true
@@ -920,12 +954,13 @@ function fillPlanForm(plan: BatchPlan) {
   })
   if (planForm.performerConfigs.slice(1).some(config => config.selectionMode === 'first_voice') && first) first.selectionMode = 'first_voice'
   if (!planForm.performerConfigs.length) planForm.performerConfigs = [createPerformerConfig(false)]
+  sanitizeEnhancementSelections()
   activePerformerIndex.value = 0
 }
 function addPerformer() {
   if (planForm.performerConfigs.length >= 50) return
   const followFirstVoice = planForm.performerConfigs[0]?.selectionMode === 'first_voice'
-  planForm.performerConfigs.push(createPerformerConfig(followFirstVoice, followFirstVoice ? 'first_voice' : 'custom'))
+  planForm.performerConfigs.push(createPerformerConfig(true, followFirstVoice ? 'first_voice' : 'custom'))
   activePerformerIndex.value = planForm.performerConfigs.length - 1
 }
 function removePerformer(index: number) { if (planForm.performerConfigs.length <= 1) return; planForm.performerConfigs.splice(index, 1); activePerformerIndex.value = Math.max(0, Math.min(index, planForm.performerConfigs.length - 1)) }
@@ -967,6 +1002,7 @@ function updateActiveSubtitleConfig(value: any) {
 }
 
 function validateDraftForSave() {
+  sanitizeEnhancementSelections()
   if (planForm.scheduleMode === 'scheduled' && (!planForm.scheduledAt || !Number.isFinite(scheduledTimestamp(planForm.scheduledAt)))) { ElMessage.warning('请选择有效的计划执行时间'); return false }
   if (planForm.performerConfigs.length > 50) { ElMessage.warning('数字人执行项最多 50 个'); return false }
   return true
@@ -1144,7 +1180,7 @@ async function loadCorners(force = false) {
   if (generation !== tenantResourceGeneration) return
   const data = getResponseData(response)
   const items = Array.isArray(data) ? data : data?.data || data?.items || []
-  cornerMarkOptions.value = items.map((item: any) => ({ id: item.id ?? item.cornerMarkId, name: item.name || item.title || '未命名角标', url: item.photoUrl || item.photo_url || item.imageUrl || item.image_url || item.url || '' })).filter((item: any) => item.id != null)
+  cornerMarkOptions.value = items.map((item: any) => ({ id: item.id ?? item.cornerMarkId, name: item.name || item.photoName || item.title || '未命名角标', url: item.photoUrl || item.photo_url || item.imageUrl || item.image_url || item.url || '' })).filter((item: any) => item.id != null)
   resourcesLoaded.corners = true
 }
 async function loadBanners(force = false) {
@@ -1156,7 +1192,12 @@ async function loadBanners(force = false) {
   bannerOverlayOptions.value = items.map((item: any) => ({ id: item.id ?? item.bannerOverlayId, name: item.name || item.title || '未命名横幅', url: item.outputUrl || item.output_url || item.overlayUrl || item.overlay_url || item.imageUrl || item.image_url || '' })).filter((item: any) => item.id != null)
   resourcesLoaded.banners = true
 }
-async function loadResources(refreshEnhancements = false) { await Promise.all([loadScripts(), loadHistory(), loadBindings(), loadHumans(), loadVoices(), loadCorners(refreshEnhancements), loadBanners(refreshEnhancements)]) }
+async function loadResources(refreshEnhancements = false) {
+  await loadEnhancementRuntime()
+  await Promise.all([loadScripts(), loadHistory(), loadBindings(), loadHumans(), loadVoices(),
+    enhancementEnabled.corner_mark ? loadCorners(refreshEnhancements) : Promise.resolve(),
+    enhancementEnabled.banner_overlay ? loadBanners(refreshEnhancements) : Promise.resolve()])
+}
 
 async function openAssetPicker(type: AssetPickerType) {
   assetPicker.type = type
@@ -1266,8 +1307,9 @@ async function downloadPlanVideos(scope: 'all' | 'selected') {
       fileName: `${String(child.seqNo).padStart(2, '0')}-${child.digitalHumanName || '数字人'}-${child.id}.mp4`
     })), `batch-plan-${detail.plan?.id || 'videos'}-${scope}.zip`, state => Object.assign(zipProgress, state))
     if (result.failed) await ElMessageBox.alert(describeZipVideoFailures(result), '批量下载完成（部分失败）', { type: 'warning', confirmButtonText: '知道了' })
-    else ElMessage.success(`已打包 ${result.success} 条视频`)
+    else ElMessage.success(result.streaming ? `已保存 ${result.success} 条视频到 ZIP` : `已打包 ${result.success} 条视频${(result.archives || 0) > 1 ? `，共 ${result.archives} 个 ZIP，请确认全部保存` : '，请确认浏览器下载结果'}`)
   } catch (error: any) {
+    if (error?.code === 'DOWNLOAD_CANCELLED') return
     ElMessage.error(error?.message || '批量下载失败')
   } finally {
     zipVisible.value = false
@@ -1279,8 +1321,13 @@ function refreshPlanListWhenVisible() { if (document.visibilityState === 'visibl
 
 watch(activePerformerIndex, () => refreshActivePreview())
 watch(() => activeEffectivePostProcessConfig.value.bannerOverlayId, () => refreshActivePreview())
-watch(() => planForm.processTypes, (types) => { planForm.performerConfigs.forEach(config => { config.postProcessConfig.processTypes = [...types]; config.postProcessConfig.subtitleSelector = types.includes('subtitle') ? 1 : 0 }) }, { deep: true })
+watch(() => planForm.processTypes, (types) => {
+  const allowed = types.filter(type => enhancementEnabled[type])
+  if (allowed.length !== types.length) { planForm.processTypes = allowed; return }
+  planForm.performerConfigs.forEach(config => { config.postProcessConfig.processTypes = [...allowed]; config.postProcessConfig.subtitleSelector = allowed.includes('subtitle') ? 1 : 0 })
+}, { deep: true })
 onMounted(() => {
+  loadEnhancementRuntime()
   loadPlanList()
   loadCreatorOptions()
   listRefreshTimer = window.setInterval(refreshPlanListWhenVisible, 10000)
@@ -1289,6 +1336,7 @@ onMounted(() => {
 watch(() => layoutStore.getUserInfo.tenantId, () => {
   resetTenantScopedResources()
   resetPlanForm()
+  loadEnhancementRuntime()
   createDialog.visible = false
   detail.visible = false
   detail.plan = null
@@ -1305,6 +1353,7 @@ watch(() => layoutStore.getUserInfo.tenantId, () => {
   loadPlanList()
 })
 onUnmounted(() => {
+  enhancementRuntimeGeneration += 1
   unregisterPlanListState()
   unregisterPlanEditBlocker()
   activeListRequest = 0

@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:cloud": "node scripts/build-profile.cjs cloud",
+    "build:intranet": "node scripts/build-profile.cjs intranet",
     "preview": "vite preview",
     "test": "jest ./test",
     "test:stage1": "node ./测试文件/脚本/前端第一阶段联调测试.js",
@@ -13,6 +15,7 @@
     "stylelint": "npx stylelint **/*.{css,vue} --fix"
   },
   "dependencies": {
+    "@zip.js/zip.js": "2.23.0",
     "baseline-browser-mapping": "^2.10.0",
     "caniuse-lite": "^1.0.30001778",
     "echarts": "^5.3.0",

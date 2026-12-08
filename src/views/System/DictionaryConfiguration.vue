@@ -274,7 +274,9 @@ const fetchDictionaryEntries = async () => {
       }
     })
     if (res.data.code === 0 || res.data.code === 200) {
-      currentItems.value = res.data.data.data || []
+      currentItems.value = (res.data.data.data || []).map((item: any) => ({
+        ...item, status: typeof item.status === 'boolean' ? Number(item.status) : item.status
+      }))
       entryPagination.total = res.data.data.total || 0
     }
   } catch (error) {

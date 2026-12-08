@@ -761,7 +761,7 @@ const loadTaskList = async (silent = false) => {
           sourceVideoUrl: item.sourceVideoUrl || '',
           sourcePhotoUrl: item.sourcePhotoUrl || '',
           outputVideoUrl: item.outputVideoUrl || '',
-          taskStatus: Number(item.taskStatus ?? item.status ?? 1),
+          taskStatus: Number(item.taskStatus ?? item.status ?? 1) === 5 ? 3 : Number(item.taskStatus ?? item.status ?? 1),
           createTime: item.createTime || '',
           updateTime: item.updateTime || ''
         }))
@@ -779,7 +779,7 @@ const startPolling = () => {
   pollingTimer = setInterval(() => {
     const hasPending = listViewMode.value === 'single'
       ? taskList.value.some(t => t.taskStatus === 1 || t.taskStatus === 2)
-      : batchTaskList.value.some(t => t.taskStatus === 1 || t.taskStatus === 2)
+      : batchTaskList.value.some(t => t.taskStatus === 0 || t.taskStatus === 1)
     if (hasPending) loadCurrentList(true)
   }, 10000)
 }
@@ -1030,8 +1030,15 @@ const handleSubmit = async () => {
       if (confirmCode !== 0 && confirmCode !== 200) {
         throw new Error(confirmRes.data?.msg || confirmRes.data?.message || '确认上传失败')
       }
-
-      const msgParts = [`成功上传 ${uploadedFiles.length} 个视频`]
+      const confirmedCount = Number(confirmRes.data?.data?.success_count || 0)
+      const confirmFailedCount = Number(confirmRes.data?.data?.failed_count || 0)
+      if (!confirmedCount) {
+        throw new Error('文件已上传，但任务确认失败，请保留当前页面并联系管理员')
+      }
+      const msgParts = [`成功提交 ${confirmedCount} 个视频`]
+      if (confirmFailedCount) {
+        msgParts.push(`${confirmFailedCount} 个确认失败`)
+      }
 
       if (uploadErrors.length > 0) {
         msgParts.push(`${uploadErrors.length} 个失败`)
@@ -1090,6 +1097,9 @@ const handleSubmit = async () => {
 
     if (confirmCode !== 0 && confirmCode !== 200) {
       throw new Error(confirmRes.data?.msg || confirmRes.data?.message || '确认上传失败')
+    }
+    if (Number(confirmRes.data?.data?.success_count || 0) !== 1) {
+      throw new Error('文件已上传，但任务确认失败，请保留当前页面并联系管理员')
     }
 
     ElMessage.success('视频已上传，正在处理中')

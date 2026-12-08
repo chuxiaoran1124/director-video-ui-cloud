@@ -499,6 +499,11 @@ const previewText = ref('这里展示字幕效果')
 
 // 向后端请求渲染预览（带 500ms 防抖）
 const requestBackendPreview = () => {
+  // 保存配置不依赖预览帧或预览服务成功；批量添加下一项前就要同步。
+  emit('update:config', {
+    ...config,
+    blur_subtitles: config.bg_mode === 'blur',
+  })
   if (!props.frameBase64) {
     console.warn('[SubtitlePreview] frameBase64 为空，跳过渲染')
     if (previewDebounceTimer) clearTimeout(previewDebounceTimer)
@@ -541,11 +546,6 @@ const requestBackendPreview = () => {
       } else {
         console.warn('[SubtitlePreview] 接口未返回 frame_base64，完整响应:', res.data)
       }
-      // 通知父组件配置变化
-      emit('update:config', {
-        ...config,
-        blur_subtitles: config.bg_mode === 'blur',
-      })
     } catch (error: any) {
       console.error('[SubtitlePreview] 后端渲染预览失败:', error)
     } finally {

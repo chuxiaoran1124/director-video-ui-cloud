@@ -606,9 +606,9 @@ const loadAudioTasks = async (silent = false) => {
   const requestId = ++audioTasksRequestSequence
   activeAudioTasksRequest = requestId
   try {
-    const response = await getDubbingTaskList(1, 20, undefined, silent ? { hideLoading: true, silentError: true } : {})
+    const search = searchKeyword.value ? { dubbing_name: searchKeyword.value } : undefined
+    const response = await getDubbingTaskList(1, 20, search, silent ? { hideLoading: true, silentError: true } : {})
     if (requestId !== activeAudioTasksRequest) return
-    console.log('API返回数据:', response)
     
     let tasks = []
     if (response.data && response.data.data) {
@@ -633,7 +633,6 @@ const loadAudioTasks = async (silent = false) => {
       baseVoiceUrl: task.url || task.baseVoiceUrl || ''
     }))
     
-    console.log('加载的任务列表:', audioTaskList.value)
   } catch (error) {
     if (!silent && requestId === activeAudioTasksRequest) console.error('加载音频任务列表失败:', error)
   } finally {
@@ -986,14 +985,11 @@ const startGeneration = async () => {
       speechRate: 1.0
     }
 
-    console.log('提交的请求数据：', payload)
 
     const response = await createDubbingTask(payload)
-    console.log('创建任务响应:', response)
     
     if (response && response.data) {
       const taskId = response.data.id || response.data.data?.id
-      console.log('任务ID:', taskId)
       
       const checkTaskProgress = async () => {
         try {
@@ -1065,7 +1061,9 @@ const completeGeneration = async (taskId?: any, taskData?: any) => {
     taskStatus: '2'
   }
   
-  audioTaskList.value.unshift(newTask)
+  const existing = audioTaskList.value.findIndex(task => String(task.id) === String(newTask.id))
+  if (existing >= 0) audioTaskList.value.splice(existing, 1, newTask)
+  else if (!searchKeyword.value || newTask.title.includes(searchKeyword.value)) audioTaskList.value.unshift(newTask)
   ElMessage.success('音频生成成功！')
 }
 
@@ -1093,41 +1091,7 @@ const downloadResult = () => {
 
 // 搜索音频
 const handleSearch = async () => {
-  try {
-    // 构建搜索条件
-    const search = searchKeyword.value ? { dubbing_name: searchKeyword.value } : undefined
-    
-    const response = await getDubbingTaskList(1, 20, search)
-    console.log('搜索API返回数据:', response)
-    
-    let tasks = []
-    if (response.data && response.data.data) {
-      const data = response.data.data
-      if (Array.isArray(data.data)) {
-        tasks = data.data
-      } else if (Array.isArray(data)) {
-        tasks = data
-      }
-    }
-    
-    audioTaskList.value = tasks.map((task: any) => ({
-      id: task.id,
-      script: task.msg || task.dubbing_name || '',
-      title: task.dubbing_name || '',
-      voice: task.voice || '',
-      voiceId: task.voiceId,
-      createTime: task.create_time ? new Date(task.create_time).toLocaleString('zh-CN') : new Date().toLocaleString(),
-      updateTime: task.update_time ? new Date(task.update_time).toLocaleString('zh-CN') : '',
-      audioUrl: task.audioUrl || task.audio_url || '',
-      taskStatus: task.task_status || '0',
-      baseVoiceUrl: task.url || task.baseVoiceUrl || ''
-    }))
-    
-    console.log('搜索结果:', audioTaskList.value)
-  } catch (error) {
-    console.error('搜索失败:', error)
-    ElMessage.error('搜索失败，请重试')
-  }
+  await loadAudioTasks()
 }
 
 // 批量下载音频
